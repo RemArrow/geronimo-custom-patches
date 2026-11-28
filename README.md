@@ -41,7 +41,7 @@ Read from `BP_GearManagerComponent` and `WB_CustomizationCategoryDatabase`:
 ## Build and install
 
 ```bat
-rem put the pictures in Assets\<Name>.png (any size; fitted to the 468x664 patch area, aspect kept, on black)
+rem put the pictures in Assets\<Name>.png, upright (any size; turned 90 degrees like the game's own patches and fitted to the patch area, aspect kept, on black)
 build.bat install
 ```
 

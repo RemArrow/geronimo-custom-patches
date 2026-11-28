@@ -3,7 +3,7 @@ rem Builds the Custom Patches GML plugin and the patch array container it ships.
 rem   build.bat            build into build\
 rem   build.bat install    also copy it into the game (refuses while the game runs)
 rem
-rem Input: Assets\*.png - one picture per patch, any size (fitted into the patch's 468x664 area, aspect kept,
+rem Input: Assets\*.png - one picture per patch, upright, any size (turned 90 degrees counter-clockwise like the game's patches, fitted into the patch's 468x664 area, aspect kept,
 rem on black). The file name is the patch's name; patches are added in file-name order.
 rem Steps: the game's PatchesTattoos slice 0 (the atlas around the patch) -> one slice per picture
 rem (Utils\UAssetParser patchprep); the game's patch array package (extracted with retoc) -> the same package
