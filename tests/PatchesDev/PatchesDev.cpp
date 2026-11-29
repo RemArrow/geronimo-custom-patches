@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <map>
 
 using namespace gml;
 
@@ -89,7 +90,46 @@ static void EnsureCapture() {
     s_cap.Set("FOVAngle", 40.0f);
 }
 
+// The merged outfit meshes' per-vertex IDs (GVRFunctionLibrary.CombineSkeletalMeshes writes each vertex as
+// (material, patch, camo, colour) / 255): how many vertices carry each patch ID, per merged mesh and LOD.
+static void DumpIDs(const std::string& label) {
+    for (const char* name : {"CombinedMesh_VertexColors", "CombinedVertexColors", "CombinedHelmetVertexColors", "CombinedMesh_NVG_VertexColors"}) {
+        GFProperty* prop = API->FindProperty(s_gear.Struct(), name);
+        if (!prop) { Log("IDS {} {}: no property", label, name); continue; }
+        struct Ctx { std::string label; const char* name; } ctx{label, name};
+        API->MapForEach(s_gear.PropPtr(name), prop, [](void* u, void* key, void* val) -> int {
+            auto* c = (Ctx*)u;
+            auto* arr = (GML_TArray*)val;
+            if (*(int32_t*)key != 0) return 0;  // LOD 0 only
+            std::map<int, int> patch, mat;
+            for (int i = 0; i < arr->Num; i++) {
+                float* col = (float*)arr->Data + i * 4;
+                int p = (int)std::lround(col[1] * 255);
+                patch[p]++;
+                if (p) mat[(int)std::lround(col[0] * 255)]++;  // the materials of the patched vertices
+            }
+            std::string ps, ms;
+            for (auto& [k, v] : patch) ps += std::format("{}:{} ", k, v);
+            for (auto& [k, v] : mat) ms += std::format("{}:{} ", k, v);
+            Log("IDS {} {} LOD0 ({} verts) patch ids {}| materials of patched verts {}", c->label, c->name, arr->Num, ps, ms);
+            return 0;
+        }, &ctx);
+    }
+    // Material ID -> material instance (the merge's MaterialIDs = MaterialData_Characters.Materials).
+    static bool once = false;
+    if (once) return;
+    once = true;
+    Object md = s_gear.GetObj("MaterialData_Characters");
+    GFProperty* mp = md ? API->FindProperty(md.Struct(), "Materials") : nullptr;
+    if (!mp) { Log("MATERIALS: no MaterialData_Characters.Materials"); return; }
+    API->MapForEach(md.PropPtr("Materials"), mp, [](void*, void* key, void* val) -> int {
+        Log("MATERIAL {} = {}", *(int32_t*)val, Object(*(GUObject**)key).Path());
+        return 0;
+    }, nullptr);
+}
+
 static void Capture(const std::string& file) {
+    DumpIDs(file);
     EnsureCapture();
     Object pawn = Pawn();
     Vec o{};
@@ -175,7 +215,17 @@ static void Step() {
             next(1, 4000);
             return;
         }
-        case 1: ApplyAll(s_ours[0]); next(2, 4000); return;
+        case 1: {
+            // The vest alone: a game patch (5) on every slot, then ours on the plate carrier slot (6) only, so the
+            // vertices that get our ID are the vest's.
+            ApplyAll(TArrayView<GUObject*>{(GML_TArray*)s_gi.PropPtr("Patches")}[5]);
+            Params a(s_gear, "ApplyPatch");
+            a.Set("Type", (uint8_t)6).SetObj("Patch", Object(s_ours[0])).Call();
+            Log("VEST ONLY -> gear: {}", GearPatches());
+            next(11, 4000);
+            return;
+        }
+        case 11: Capture("vest_only"); ApplyAll(s_ours[0]); next(2, 4000); return;
         case 2: Capture("patch_" + Object(s_ours[0]).Name()); if (s_ours.size() > 1) ApplyAll(s_ours[1]); next(3, 4000); return;
         case 3: if (s_ours.size() > 1) Capture("patch_" + Object(s_ours[1]).Name());
                 ApplyAll(TArrayView<GUObject*>{(GML_TArray*)s_gi.PropPtr("Patches")}[5]); next(4, 4000); return;
