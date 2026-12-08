@@ -19,6 +19,8 @@
 #include <windows.h>
 #include <sstream>
 #include <fstream>
+#include <filesystem>
+#include <iterator>
 #include "version.h"
 
 using namespace gml;
@@ -53,7 +55,9 @@ static bool MakeTextures() {
 // The menu pictures are built into this DLL, but what the kit draws comes from Paks\zzz_Patches_P. Without it
 // (not installed, not deployed, or overridden by another container) the game keeps its own 39-slice array,
 // and the GPU clamps our slices 39+ to the last one: every custom patch is drawn as the American flag.
-// So before adding anything, read the slice count of the array the game actually loaded.
+//
+// The patches are listed either way: hiding them (0.1.2) only swapped a wrong picture for a missing one. This
+// reads the slice count of the array the game actually loaded and, if ours isn't it, logs what is on disk.
 
 static bool Peek(const void* from, void* to, size_t size) {
     SIZE_T got = 0;
@@ -75,27 +79,81 @@ static int LoadedSlices() {
     return 0;
 }
 
-// True when it is right to add the patches now.
-static bool ArrayReady() {
-    static int waits = 0;
+namespace fs = std::filesystem;
+
+static std::string Utf8(const fs::path& p) {
+    auto u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+// "pak 347, ucas 22020689, utoc 4487" for our container in dir, with "missing" for absent parts.
+static std::string Container(const fs::path& dir) {
+    std::string out;
+    for (const char* ext : {"pak", "ucas", "utoc"}) {
+        std::error_code ec;
+        auto size = fs::file_size(dir / (std::string("zzz_Patches_P.") + ext), ec);
+        out += std::format("{}{} {}", out.empty() ? "" : ", ", ext, ec ? std::string("missing") : std::to_string(size));
+    }
+    return out;
+}
+
+// Other containers whose index names the patch array: another mod (or an old hand-installed copy) overriding it.
+static std::string Rivals(const fs::path& game) {
+    std::string out;
+    for (const fs::path& root : {game / "Content" / "Paks", game / "Mods"}) {
+        std::error_code ec;
+        for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+            const fs::path& f = it->path();
+            if (f.extension() != L".utoc" || f.filename() == L"zzz_Patches_P.utoc" || f.filename() == L"Geronimo-Windows.utoc") continue;
+            std::ifstream in(f, std::ios::binary);
+            std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (data.find("PatchesTattoos") != std::string::npos) out += " " + Utf8(f.lexically_relative(game));
+        }
+    }
+    return out.empty() ? " none found" : out;
+}
+
+static void LogDiskState() {
+    wchar_t self[MAX_PATH] = L"";
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&LogDiskState, &module);
+    GetModuleFileNameW(module, self, MAX_PATH);
+    const fs::path plugin = fs::path(self).parent_path();               // ...\Win64\GML\plugins\Patches
+    const fs::path plugins = plugin.parent_path();
+    const fs::path game = plugins.parent_path().parent_path().parent_path().parent_path();  // ...\Geronimo
+    try {
+        Error("on disk, Content\\Paks\\~GML: {}", Container(game / "Content" / "Paks" / "~GML"));
+        Error("on disk, GML\\plugins\\Assets\\Patches: {}", Container(plugins / "Assets" / "Patches"));
+        Error("on disk, {}\\Paks: {}", Utf8(plugin.filename()), Container(plugin / "Paks"));
+        Error("other containers with the patch array:{}", Rivals(game));
+    } catch (...) {
+        Error("could not look through the game folder");
+    }
+}
+
+// Once, as soon as the array is loaded: say whether the custom patches will draw.
+static void CheckArray() {
+    static bool checked = false;
+    static int tries = 0;
+    if (checked) return;
     const int want = kGamePatches + (int)s_names.size();
     const int have = LoadedSlices();
+    if (have == 0) {
+        if (++tries == 60) {
+            checked = true;
+            Warn("could not read the game's patch array; if custom patches show as the American flag, send this log");
+        }
+        return;
+    }
+    checked = true;
     if (have >= want) {
         Log("patch textures active: the game's patch array has {} slices", have);
-        return true;
+        return;
     }
-    if (have > 0) {
-        Error("NOT adding the custom patches: the game's patch array has {} slices, not {}, so they would all show as "
-              "the American flag. Content\\Paks\\~GML\\zzz_Patches_P is missing or another mod overrides it. Close the "
-              "game, install the whole Patches zip (Patches.dll AND the Paks folder), keep [Paks] Sync = true in "
-              "GML.cfg, and start the game again.", have, want);
-        s_refused = true;
-        return false;
-    }
-    if (++waits < 15) return false;  // about 30 s of checks for the array to load
-    Warn("could not read the game's patch array, so adding the patches unchecked. If they show as the American "
-         "flag, Paks\\zzz_Patches_P is not active: reinstall the whole Patches zip.");
-    return true;
+    Error("CUSTOM PATCHES WILL SHOW AS THE AMERICAN FLAG: the game's patch array has {} slices, not {}. Close the game, "
+          "install the whole Patches zip (Patches.dll AND Paks), keep [Paks] Sync = true in GML.cfg, and start again. "
+          "If it stays like this, send this log.", have, want);
+    LogDiskState();
 }
 
 static void AddToPatchList(Object gi) {
@@ -114,7 +172,6 @@ static void AddToPatchList(Object gi) {
         s_refused = true;
         return;
     }
-    if (!ArrayReady()) return;
     for (size_t i = 0; i < s_tex.size(); i++) {
         if (!list.Add(s_tex[i])) { Error("could not add patch '{}'", s_names[i]); return; }
         Log("patch list: '{}' added as patch {}", s_names[i], kGamePatches + i);
@@ -187,8 +244,10 @@ static void AfterLoad(Object gear, GUFunction* fn, void* params) {
 }
 
 static void Check() {
-    if (s_done || s_refused) return;
-    if (Object gi = FindFirstOf("BP_GameInstance_C")) AddToPatchList(gi);
+    if (s_refused) return;
+    if (!s_done)
+        if (Object gi = FindFirstOf("BP_GameInstance_C")) AddToPatchList(gi);
+    if (s_done) CheckArray();
 }
 
 GML_AWAKE() {
@@ -198,6 +257,7 @@ GML_AWAKE() {
     }
     HookAfter("BP_GearManagerComponent_C:SavePatchSetup", AfterSave);
     HookAfter("BP_GearManagerComponent_C:LoadPatchSetup", AfterLoad);
+    On(GML_EVENT_WORLD_BEGIN_PLAY, [](void*) { Check(); });
     On(GML_EVENT_TICK, [](void*) {
         static ULONGLONG next = 0;
         if (GetTickCount64() < next) return;

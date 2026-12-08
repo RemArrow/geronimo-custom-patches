@@ -26,9 +26,16 @@ may see a default patch where you wear a custom one.
 
 The menu pictures are inside `Patches.dll`, but what the kit draws comes from `Paks\zzz_Patches_P`. When the game
 runs without that container, the new slices don't exist and the game draws its last one, the American flag.
-Install the whole zip, not just the DLL, and leave `[Paks] Sync = true` in `GML.cfg`. From 0.1.2 the plugin
-checks the loaded patch array and adds nothing if the slices are missing; `GML\LogOutput.log` says either
-`patch textures active` or `NOT adding the custom patches`.
+Install the whole zip, not just the DLL, and leave `[Paks] Sync = true` in `GML.cfg`. The plugin checks the loaded
+patch array: `GML\LogOutput.log` says either `patch textures active` or `CUSTOM PATCHES WILL SHOW AS THE AMERICAN
+FLAG`, followed by what it found on disk.
+
+## Patches missing from the menu
+
+- No mod works and the log says `GObjects ... failed validation`: GML is older than 2.4.2. Update GML.
+- 0.1.2 only: it left the patches out when their textures weren't active. Update to 0.1.3 or newer.
+- No `Custom Patches` line in the log: the DLL isn't in `GML\plugins\Patches`, or something blocked it
+  (check the antivirus history).
 
 ## How patches work in Geronimo
 
