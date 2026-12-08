@@ -48,6 +48,56 @@ static bool MakeTextures() {
     return true;
 }
 
+// ------------------------------------------------------------------ is our patch array the one in use?
+//
+// The menu pictures are built into this DLL, but what the kit draws comes from Paks\zzz_Patches_P. Without it
+// (not installed, not deployed, or overridden by another container) the game keeps its own 39-slice array,
+// and the GPU clamps our slices 39+ to the last one: every custom patch is drawn as the American flag.
+// So before adding anything, read the slice count of the array the game actually loaded.
+
+static bool Peek(const void* from, void* to, size_t size) {
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), from, to, size, &got) && got == size;
+}
+
+// Slices in the loaded PatchesTattoos array, or 0 if it isn't loaded or can't be read. Its
+// FTexturePlatformData (not a reflected property) starts SizeX, SizeY, PackedData (low 30 bits: slices).
+static int LoadedSlices() {
+    Object array = FindObject("/Game/Characters/Common/PatchesTattoos.PatchesTattoos");
+    if (!array) return 0;
+    for (size_t off = 0x28; off < 0x400; off += sizeof(void*)) {
+        void* data = nullptr;
+        struct { int32_t x, y; uint32_t packed; } head{};
+        if (!Peek((const uint8_t*)array.ptr + off, &data, sizeof data) || !data || !Peek(data, &head, sizeof head)) continue;
+        int n = (int)(head.packed & 0x3FFFFFFF);
+        if (head.x == 1024 && head.y == 1024 && n >= kGamePatches && n < 256) return n;
+    }
+    return 0;
+}
+
+// True when it is right to add the patches now.
+static bool ArrayReady() {
+    static int waits = 0;
+    const int want = kGamePatches + (int)s_names.size();
+    const int have = LoadedSlices();
+    if (have >= want) {
+        Log("patch textures active: the game's patch array has {} slices", have);
+        return true;
+    }
+    if (have > 0) {
+        Error("NOT adding the custom patches: the game's patch array has {} slices, not {}, so they would all show as "
+              "the American flag. Content\\Paks\\~GML\\zzz_Patches_P is missing or another mod overrides it. Close the "
+              "game, install the whole Patches zip (Patches.dll AND the Paks folder), keep [Paks] Sync = true in "
+              "GML.cfg, and start the game again.", have, want);
+        s_refused = true;
+        return false;
+    }
+    if (++waits < 15) return false;  // about 30 s of checks for the array to load
+    Warn("could not read the game's patch array, so adding the patches unchecked. If they show as the American "
+         "flag, Paks\\zzz_Patches_P is not active: reinstall the whole Patches zip.");
+    return true;
+}
+
 static void AddToPatchList(Object gi) {
     auto* raw = (GML_TArray*)gi.PropPtr("Patches");
     if (!raw || !MakeTextures()) return;
@@ -64,6 +114,7 @@ static void AddToPatchList(Object gi) {
         s_refused = true;
         return;
     }
+    if (!ArrayReady()) return;
     for (size_t i = 0; i < s_tex.size(); i++) {
         if (!list.Add(s_tex[i])) { Error("could not add patch '{}'", s_names[i]); return; }
         Log("patch list: '{}' added as patch {}", s_names[i], kGamePatches + i);
@@ -147,7 +198,6 @@ GML_AWAKE() {
     }
     HookAfter("BP_GearManagerComponent_C:SavePatchSetup", AfterSave);
     HookAfter("BP_GearManagerComponent_C:LoadPatchSetup", AfterLoad);
-    On(GML_EVENT_WORLD_BEGIN_PLAY, [](void*) { Check(); });
     On(GML_EVENT_TICK, [](void*) {
         static ULONGLONG next = 0;
         if (GetTickCount64() < next) return;

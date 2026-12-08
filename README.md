@@ -16,6 +16,14 @@ The plugin replaces the game's patch texture array with a copy that has the new 
 update that changes the patch list, it adds nothing until it's rebuilt. Multiplayer is untested: other players
 may see a default patch where you wear a custom one.
 
+## Patches show as the American flag
+
+The menu pictures are inside `Patches.dll`, but what the kit draws comes from `Paks\zzz_Patches_P`. When the game
+runs without that container, the new slices don't exist and the game draws its last one, the American flag.
+Install the whole zip, not just the DLL, and leave `[Paks] Sync = true` in `GML.cfg`. From 0.1.2 the plugin
+checks the loaded patch array and adds nothing if the slices are missing; `GML\LogOutput.log` says either
+`patch textures active` or `NOT adding the custom patches`.
+
 ## How patches work in Geronimo
 
 Read from `BP_GearManagerComponent` and `WB_CustomizationCategoryDatabase`:
