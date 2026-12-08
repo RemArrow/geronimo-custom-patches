@@ -4,13 +4,19 @@ A [GML](https://github.com/RemArrow/geronimo-mod-loader) plugin that adds patche
 menu. Each picture in `Assets\` becomes one more patch after the game's 39. This build has three: **LarpTac**,
 **Rogue** and **Stripes** (the orange and black shield).
 
-## Install
+## Install (Windows)
 
-Needs [GML 2.4 or newer](https://github.com/RemArrow/geronimo-mod-loader/releases). Install it from GML Manager's
-Browse tab, or close the game, download `Patches-<version>.zip` from
-[Releases](https://github.com/RemArrow/geronimo-custom-patches/releases) and extract it into
-`...\GERONIMO\Geronimo\Binaries\Win64`. That adds `GML\plugins\Patches`. The new patches are at the end of the kit
-station's patch menu.
+Needs [GML](https://github.com/RemArrow/geronimo-mod-loader/releases) 2.4.2 or newer (2.5.1 recommended).
+Close the game first, then use one of these:
+
+- **GML Manager:** click **Install from file...** and pick `Patches-<version>.zip`, or drop the zip on the window.
+  (Browse and Forge install the latest *published* version.)
+- **By hand:** open the zip and drag its `GML` folder into `...\GERONIMO\Geronimo\Binaries\Win64`, replacing files
+  when asked. Don't use "Extract All" with the folder it suggests: that adds an extra `Patches-<version>` folder
+  and nothing loads.
+
+The new patches are at the end of the kit station's patch menu. After a launch, GML moves the `Paks` folder to
+`GML\plugins\Assets\Patches`; that's normal.
 
 The plugin replaces the game's patch texture array with a copy that has the new patches appended. After a game
 update that changes the patch list, it adds nothing until it's rebuilt. Multiplayer is untested: other players
