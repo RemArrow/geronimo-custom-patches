@@ -1,8 +1,8 @@
 # Custom Patches for Geronimo
 
 A [GML](https://github.com/RemArrow/geronimo-mod-loader) plugin that adds patches to the kit station's patch
-menu. Each picture in `Assets\` becomes one more patch after the game's 39. This build has three: **LarpTac**,
-**Rogue** and **Stripes** (the orange and black shield).
+menu. Each picture in `Assets\` becomes one more patch after the game's 39. This build has four: **LarpTac**,
+**Rogue**, **Stripes** (the orange and black shield) and **Bi Pride**.
 
 ## Install (Windows)
 
@@ -19,10 +19,18 @@ The new patches are at the end of the kit station's patch menu. After a launch, 
 `GML\plugins\Assets\Patches`; that's normal.
 
 The plugin replaces the game's patch texture array with a copy that has the new patches appended. After a game
-update that changes the patch list, it adds nothing until it's rebuilt. Multiplayer is untested: other players
-may see a default patch where you wear a custom one.
+update that changes the patch list, it adds nothing until it's rebuilt.
+
+**Multiplayer:** everyone who should see the patches needs this mod at the same version, including the host. 0.1.4
+changed how patches are sent to other players; that change is **not yet confirmed** with two players.
+
+**Updating from 0.1.3 or older:** pick your custom patches again once, and save your presets again. Older
+versions saved them in a way the game couldn't read back.
 
 ## Patches show as the American flag
+
+In versions before 0.1.4, other players saw your custom patches as the American flag. Update (everyone); the fix is not yet
+confirmed.
 
 The menu pictures are inside `Patches.dll`, but what the kit draws comes from `Paks\zzz_Patches_P`. When the game
 runs without that container, the new slices don't exist and the game draws its last one, the American flag.
@@ -55,9 +63,11 @@ Read from `BP_GearManagerComponent` and `WB_CustomizationCategoryDatabase`:
 1. **New slices.** `Paks\zzz_Patches_P` is the game's patch array package with its 39 slices untouched and
    ours appended (slice 39, 40 and so on). GML copies it to `Content\Paks\~GML` at launch, where it
    overrides the game's package.
-2. **The patch list.** Each picture, as a runtime texture built into the DLL (it is also the menu button),
-   is appended to `BP_GameInstance.Patches` in the same order. If the list doesn't have exactly 39
-   entries (a game update), nothing is added, because the slices wouldn't line up.
+2. **The patch list.** For each patch, in the same order, a built-in engine texture that the game never uses
+   as a patch is appended to `BP_GameInstance.Patches`. That entry is what the game sends to other players and
+   writes into saved presets, so it has to have the same name on every PC and in every session. If the list
+   doesn't have exactly 39 entries (a game update), nothing is added, because the slices wouldn't line up.
+3. **The menu buttons.** Those entries' buttons get the picture and name built into the DLL.
 
 ## Build and install
 
@@ -82,5 +92,5 @@ reloads a patch preset.
 
 ## Pictures
 
-Only use pictures you made or have the right to use. LarpTac, Rogue and Stripes were supplied by the author. The
+Only use pictures you made or have the right to use. LarpTac, Rogue and Stripes were supplied by the author; Bi Pride was drawn for this mod. The
 pictures aren't in this repository (`Assets\` is gitignored); the release zip carries them built in.

@@ -12,9 +12,13 @@
 // So each new patch is:
 //   1. a slice in PatchesTattoos - Paks\zzz_Patches_P is that package with the game's 39 slices untouched
 //      and ours appended (build.bat; Utils\UAssetParser patchprep + texarray add); GML installs it;
-//   2. its picture appended to BP_GameInstance.Patches, in the same order - a runtime texture built into
-//      this DLL (also the menu button). If the list doesn't have the 39 entries the array was built
-//      against (a game update), nothing is added: the slices wouldn't match.
+//   2. an entry in BP_GameInstance.Patches, in the same order. The entry is what the game sends to other
+//      players and writes into saved presets, so it must be an object with the same name on every PC and in
+//      every session: a built-in engine texture the game never uses as a patch (kStandIns). A texture made at
+//      runtime arrives as nothing on the other machine, which draws it as the American flag (0.1.0 - 0.1.3);
+//   3. its picture and name on the menu button, from the images built into this DLL.
+// If the list doesn't have the 39 entries the array was built against (a game update), nothing is added:
+// the slices wouldn't match.
 #include <GML/GML.hpp>
 #include <windows.h>
 #include <sstream>
@@ -29,7 +33,16 @@ GML_PLUGIN("com.remarrow.patches", "Custom Patches", PATCHES_VERSION);
 
 static constexpr int kGamePatches = 39;
 static std::vector<std::string> s_names;
-static std::vector<GUObject*> s_tex;
+static std::vector<GUObject*> s_tex;  // menu pictures
+static std::vector<GUObject*> s_key;  // what stands for each patch in the game's list
+
+// One per patch, in order. Never reorder or reuse: saved presets and other players refer to them.
+static constexpr const char* kStandIns[] = {
+    "/Engine/EngineResources/GradientTexture0.GradientTexture0",
+    "/Engine/EngineMaterials/DefaultWhiteGrid.DefaultWhiteGrid",
+    "/Engine/EngineMaterials/Good64x64TilingNoiseHighFreq.Good64x64TilingNoiseHighFreq",
+    "/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture",
+};
 static bool s_done = false, s_refused = false;
 
 static bool MakeTextures() {
@@ -46,6 +59,17 @@ static bool MakeTextures() {
         GUObject* t = b ? API->ImportTextureFromMemory(b.data, b.size, ("Patch_" + s_names[i]).c_str()) : nullptr;
         if (!t) { Error("could not make the texture for patch '{}'", s_names[i]); s_tex.clear(); return false; }
         s_tex.push_back(t);
+    }
+    return true;
+}
+
+static bool FindStandIns() {
+    if (!s_key.empty()) return true;
+    if (s_names.size() > std::size(kStandIns)) { Error("more patches than stand-in textures"); s_refused = true; return false; }
+    for (size_t i = 0; i < s_names.size(); i++) {
+        Object o = FindObject(kStandIns[i]);
+        if (!o) { s_key.clear(); return false; }
+        s_key.push_back(o.ptr);
     }
     return true;
 }
@@ -158,12 +182,12 @@ static void CheckArray() {
 
 static void AddToPatchList(Object gi) {
     auto* raw = (GML_TArray*)gi.PropPtr("Patches");
-    if (!raw || !MakeTextures()) return;
+    if (!raw || !MakeTextures() || !FindStandIns()) return;
     TArrayView<GUObject*> list{raw};
-    if (list.Contains(s_tex[0])) {
+    if (list.Contains(s_key[0])) {
         s_done = true;
-        for (size_t i = 0; i < s_tex.size(); i++)
-            if (list.Num() <= kGamePatches + (int)i || list[kGamePatches + (int)i] != s_tex[i]) s_done = false;
+        for (size_t i = 0; i < s_key.size(); i++)
+            if (list.Num() <= kGamePatches + (int)i || list[kGamePatches + (int)i] != s_key[i]) s_done = false;
         return;
     }
     if (list.Num() != kGamePatches) {
@@ -172,74 +196,49 @@ static void AddToPatchList(Object gi) {
         s_refused = true;
         return;
     }
-    for (size_t i = 0; i < s_tex.size(); i++) {
-        if (!list.Add(s_tex[i])) { Error("could not add patch '{}'", s_names[i]); return; }
+    for (size_t i = 0; i < s_key.size(); i++) {
+        if (!list.Add(s_key[i])) { Error("could not add patch '{}'", s_names[i]); return; }
         Log("patch list: '{}' added as patch {}", s_names[i], kGamePatches + i);
     }
     s_done = true;
 }
 
-// ------------------------------------------------------------------ saved presets
+// ------------------------------------------------------------------ menu buttons
 //
-// The game saves a patch preset (SavePatchSetup -> PatchesSerializable) as slot -> texture object path.
-// Our textures are made at runtime under an engine-given name, so that path doesn't resolve after a
-// restart and the slot comes back empty. So the plugin keeps its own record, GML\config\
-// com.remarrow.patches.presets.txt ("preset slot patchName" per line): written after each save, and
-// after each load our patches go back on the recorded slots.
+// The station's button (WB_CustomizationPatch) binds its picture and label to its Patch, which for ours is a
+// stand-in. So each such button gets our picture and name instead (setting them replaces the binding).
 
-static std::string PresetFile() {
-    char path[MAX_PATH];
-    HMODULE self = nullptr;
-    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)&PresetFile, &self);
-    GetModuleFileNameA(self, path, MAX_PATH);
-    std::string p = path;  // ...\GML\plugins\Patches\Patches.dll
-    for (int i = 0; i < 3; i++) p = p.substr(0, p.find_last_of('\\'));
-    return p + "\\config\\com.remarrow.patches.presets.txt";
-}
-
-struct Rec { int preset, slot; std::string name; };
-
-static std::vector<Rec> ReadRecs() {
-    std::vector<Rec> r;
-    std::ifstream in(PresetFile());
-    for (Rec x; in >> x.preset >> x.slot >> x.name;) r.push_back(x);
-    return r;
-}
-
-static int IntParam(GUFunction* fn, void* params, const char* name) {
+static bool Shows(Object image, GUObject* texture) {
     GML_PropInfo pi{};
-    GFProperty* p = API->FindProperty((GUStruct*)fn, name);
-    return p && API->GetPropertyInfo(p, &pi) ? *(int32_t*)((uint8_t*)params + pi.offset) : -1;
+    GFProperty* p = API->FindProperty(image.Struct(), "Brush");
+    if (!p || !API->GetPropertyInfo(p, &pi)) return false;
+    const uint8_t* brush = (const uint8_t*)image.PropPtr("Brush");
+    for (int off = 0; off + 8 <= pi.size; off += 8)
+        if (*(GUObject* const*)(brush + off) == texture) return true;
+    return false;
 }
 
-static void AfterSave(Object gear, GUFunction* fn, void* params) {
-    int preset = IntParam(fn, params, "Preset");
-    if (preset < 0 || s_tex.empty()) return;
-    auto recs = ReadRecs();
-    std::erase_if(recs, [&](const Rec& r) { return r.preset == preset; });
-    struct Ctx { std::vector<Rec>* recs; int preset; } ctx{&recs, preset};
-    GFProperty* prop = API->FindProperty(gear.Struct(), "Patches");
-    if (prop) API->MapForEach(gear.PropPtr("Patches"), prop, [](void* u, void* key, void* val) -> int {
-        auto* c = (Ctx*)u;
-        for (size_t i = 0; i < s_tex.size(); i++)
-            if (*(GUObject**)val == s_tex[i]) c->recs->push_back({c->preset, *(uint8_t*)key, s_names[i]});
-        return 0;
-    }, &ctx);
-    std::ofstream out(PresetFile(), std::ios::trunc);
-    for (auto& r : recs) out << r.preset << ' ' << r.slot << ' ' << r.name << '\n';
-}
-
-static void AfterLoad(Object gear, GUFunction* fn, void* params) {
-    int preset = IntParam(fn, params, "Preset");
-    if (preset < 0 || s_tex.empty()) return;
-    for (auto& r : ReadRecs()) {
-        if (r.preset != preset) continue;
-        for (size_t i = 0; i < s_names.size(); i++) {
-            if (s_names[i] != r.name) continue;
-            Params a(gear, "ApplyPatch");
-            a.Set("Type", (uint8_t)r.slot).SetObj("Patch", Object(s_tex[i])).Call();
-            Log("preset {}: '{}' back on slot {}", preset, r.name, r.slot);
+static void DressButton(Object button) {
+    if (s_key.empty() || s_tex.size() != s_key.size()) return;
+    GUObject* patch = button.GetObj("Patch").ptr;
+    for (size_t i = 0; i < s_key.size(); i++) {
+        if (patch != s_key[i]) continue;
+        Object image = button.GetObj("Image_30"), label = button.GetObj("TextBlock_4");
+        if (!image || Shows(image, s_tex[i])) return;
+        Params pic(image, "SetBrushFromTexture");
+        pic.SetObj("Texture", Object(s_tex[i])).Set("bMatchSize", true).Call();
+        if (!label) return;
+        Object lib = Lib("KismetTextLibrary");
+        Params conv(lib, "Conv_StringToText");
+        conv.SetString("InString", std::wstring(s_names[i].begin(), s_names[i].end())).Call();
+        Params set(label, "SetText");
+        GML_PropInfo pi{};
+        GFProperty* p = conv ? API->FindProperty((GUStruct*)API->FindFunction(lib.Struct(), "Conv_StringToText"), "ReturnValue") : nullptr;
+        if (p && API->GetPropertyInfo(p, &pi) && set.Ptr("InText")) {
+            std::memcpy(set.Ptr("InText"), conv.Ptr("ReturnValue"), pi.size);
+            set.Call();
         }
+        return;
     }
 }
 
@@ -255,8 +254,7 @@ GML_AWAKE() {
         Error("this plugin needs GML 2.2 or newer");
         return 1;
     }
-    HookAfter("BP_GearManagerComponent_C:SavePatchSetup", AfterSave);
-    HookAfter("BP_GearManagerComponent_C:LoadPatchSetup", AfterLoad);
+    HookAfter("WB_CustomizationPatch_C:Tick", [](Object self, GUFunction*, void*) { DressButton(self); });
     On(GML_EVENT_WORLD_BEGIN_PLAY, [](void*) { Check(); });
     On(GML_EVENT_TICK, [](void*) {
         static ULONGLONG next = 0;
