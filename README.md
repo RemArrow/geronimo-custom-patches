@@ -94,3 +94,7 @@ reloads a patch preset.
 
 Only use pictures you made or have the right to use. LarpTac, Rogue and Stripes were supplied by the author; Bi Pride was drawn for this mod. The
 pictures aren't in this repository (`Assets\` is gitignored); the release zip carries them built in.
+
+## License
+
+The code in this repository is under the [MIT License](LICENSE). Anything that comes from the game itself, such as its meshes and textures, is not covered.
